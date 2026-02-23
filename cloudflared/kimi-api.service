@@ -1,0 +1,16 @@
+[Unit]
+Description=Kimi API Server with Cloudflare Tunnel
+After=network.target
+
+[Service]
+Type=simple
+User=gslee
+WorkingDirectory=/home/gslee/kimi-api-server
+Environment=PATH=/home/gslee/kimi-api-server/venv/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/gslee/kimi-api-server/cloudflared/start-all.sh
+ExecStop=/bin/kill -SIGTERM $MAINPID
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

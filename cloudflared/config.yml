@@ -1,0 +1,12 @@
+# Cloudflare Tunnel Configuration for kimi-api-server
+# Domain: kimi.oj.ax
+
+tunnel: 545f115a-0c3e-412e-a90d-0646968ad625
+credentials-file: /home/gslee/.cloudflared/545f115a-0c3e-412e-a90d-0646968ad625.json
+
+# Forward traffic to the local API server
+ingress:
+  - hostname: kimi.oj.ax
+    service: http://localhost:8000
+  # Catch-all rule (required)
+  - service: http_status:404
