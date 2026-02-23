@@ -4,10 +4,76 @@ This guide explains how to connect to your Kimi API server from external website
 
 ## 🔗 Public Endpoint
 
-Once the Cloudflare Tunnel is running:
-
 ```
 https://kimi.oj.ax
+```
+
+## ✅ Verify Connection
+
+Test if the API is accessible:
+
+```bash
+# Health check (no authentication required)
+curl https://kimi.oj.ax/health
+
+# Expected response:
+# {"status":"ok","default_model":"kimi-for-coding","max_concurrent":3}
+```
+
+If you get a response, your API is live and ready to use!
+
+---
+
+## 🚀 Quick Start
+
+### 1. Test with cURL
+
+```bash
+# Replace with your actual API token from .env file
+API_TOKEN="your-api-secret-token"
+
+# Simple chat request
+curl -X POST https://kimi.oj.ax/v1/chat/completions \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-4o",
+    "messages": [{"role": "user", "content": "Hello!"}]
+  }'
+```
+
+### 2. Expected Response
+
+```json
+{
+  "id": "chatcmpl-...",
+  "object": "chat.completion",
+  "created": 1234567890,
+  "model": "kimi-for-coding",
+  "choices": [{
+    "index": 0,
+    "message": {
+      "role": "assistant",
+      "content": "Hello! How can I help you today?"
+    },
+    "finish_reason": "stop"
+  }]
+}
+```
+
+---
+
+## 🔑 Authentication
+
+All API endpoints (except `/health` and `/diagnostics`) require authentication via the `Authorization` header:
+
+```
+Authorization: Bearer YOUR_API_SECRET_TOKEN
+```
+
+Get your token from the `.env` file:
+```bash
+cat /home/gslee/kimi-api-server/.env | grep API_SECRET_TOKEN
 ```
 
 ## 🔑 Authentication
@@ -443,7 +509,57 @@ app.use('/api/', limiter);
 
 ---
 
+## 🌩️ Cloudflare Tunnel Notes
+
+When running the Cloudflare Tunnel (`cloudflared`), you may see these **warnings** (not errors):
+
+### Common Warnings (Safe to Ignore)
+
+| Warning | Meaning | Impact |
+|---------|---------|--------|
+| `ping_group_range` | ICMP ping tests disabled | ❌ None - not needed for HTTP API |
+| `UDP buffer size` | Network buffer could be larger | ⚠️ Minor - can optimize later |
+| `cloudflared will not automatically update` | Package manager handles updates | ❌ None |
+
+### Example Tunnel Output
+
+```
+INF Starting tunnel tunnelID=545f115a-...
+INF Registered tunnel connection connIndex=0 connection=... ip=198.41.192.227
+WRN The user running cloudflared process has a GID (group ID) that is not within ping_group_range
+WRN ICMP proxy feature is disabled
+```
+
+✅ **These are normal startup messages.** As long as you see `Registered tunnel connection`, the tunnel is working.
+
+### Verify Tunnel Status
+
+```bash
+# Check if tunnel is running
+ps aux | grep cloudflared
+
+# Check DNS is configured
+curl https://kimi.oj.ax/health
+```
+
+---
+
 ## 🔍 Troubleshooting
+
+### 530 Error (Cloudflare)
+```
+HTTP 530
+```
+**Cause:** Cloudflare Tunnel is not running  
+**Fix:**
+```bash
+# Start the tunnel
+cd /home/gslee/kimi-api-server
+./cloudflared/start-all.sh
+
+# Or manually:
+cloudflared tunnel --config cloudflared/config.yml run <TUNNEL_ID>
+```
 
 ### CORS Errors
 ```
@@ -471,15 +587,105 @@ Access to fetch at 'https://kimi.oj.ax/...' from origin '...' has been blocked b
 
 ## 📚 API Reference
 
-| Endpoint | Method | Auth | Description |
-|----------|--------|------|-------------|
-| `/health` | GET | No | Health check |
-| `/diagnostics` | GET | No | Server diagnostics |
-| `/v1/models` | GET | Yes | List available models |
-| `/v1/chat/completions` | POST | Yes | OpenAI-compatible chat |
-| `/api/chat` | POST | Yes | Native chat API |
-| `/api/code` | POST | Yes | Code generation |
-| `/api/analyze` | POST | Yes | Document analysis |
+| Endpoint | Method | Auth | Description | Avg Response Time |
+|----------|--------|------|-------------|-------------------|
+| `/health` | GET | No | Health check | ~100ms |
+| `/diagnostics` | GET | No | Server diagnostics | ~100ms |
+| `/v1/models` | GET | Yes | List available models | ~100ms |
+| `/v1/chat/completions` | POST | Yes | OpenAI-compatible chat | 3-5s |
+| `/api/chat` | POST | Yes | Native chat API | 3-5s |
+| `/api/code` | POST | Yes | Code generation | 3-10s |
+| `/api/analyze` | POST | Yes | Document analysis | 5-15s |
+
+### Latency Expectations
+
+From external sources via Cloudflare Tunnel:
+- **Simple requests** (`/health`, `/diagnostics`): ~90-200ms
+- **AI chat requests**: 3-5 seconds (normal for LLM inference)
+- **First byte**: May take longer due to TLS handshake
+
+---
+
+## ⚡ Performance Optimization
+
+### 1. Connection Keep-Alive
+
+Reuse connections for multiple requests:
+
+```javascript
+// JavaScript - reuse fetch with keepalive
+const controller = new AbortController();
+fetch(url, {
+  keepalive: true,
+  signal: controller.signal
+});
+```
+
+```python
+# Python - use session
+import requests
+session = requests.Session()
+session.headers.update({"Authorization": f"Bearer {TOKEN}"})
+# Reuse session for multiple requests
+```
+
+### 2. Timeout Settings
+
+Set appropriate timeouts based on endpoint:
+
+```javascript
+// Simple endpoints: 5 seconds
+fetch(url, { signal: AbortSignal.timeout(5000) })
+
+// Chat endpoints: 60 seconds
+fetch(url, { signal: AbortSignal.timeout(60000) })
+```
+
+### 3. Retry Strategy
+
+Implement exponential backoff:
+
+```javascript
+async function fetchWithRetry(url, options, maxRetries = 3) {
+  for (let i = 0; i < maxRetries; i++) {
+    try {
+      const response = await fetch(url, options);
+      if (response.ok) return response;
+    } catch (error) {
+      if (i === maxRetries - 1) throw error;
+      await new Promise(r => setTimeout(r, 1000 * Math.pow(2, i)));
+    }
+  }
+}
+```
+
+---
+
+## 🧪 Testing Your Connection
+
+Use the included test script to verify link quality:
+
+```bash
+cd /home/gslee/kimi-api-server
+source venv/bin/activate
+
+# Test public endpoint
+python test_link_quality.py https://kimi.oj.ax
+
+# Test local endpoint
+python test_link_quality.py http://localhost:8000
+```
+
+### Interpreting Results
+
+```
+Grade: A+ (Score: 95-100) - Excellent connection
+Grade: B   (Score: 75-85)  - Good, minor issues
+Grade: C   (Score: 55-70)  - Fair, high latency from AI calls (normal)
+Grade: F   (Score: <50)    - Poor, check tunnel status
+```
+
+**Note:** The grade may be lower (C-range) due to AI chat latency (3-5s). This is normal and expected for LLM APIs.
 
 ---
 
