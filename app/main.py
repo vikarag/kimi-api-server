@@ -3,6 +3,7 @@ import time
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routers import api
@@ -18,6 +19,15 @@ app = FastAPI(
     title="Kimi API Server",
     description="Kimi CLI as OpenAI-compatible API, REST API & MCP server",
     version="2.0.0",
+)
+
+# CORS middleware - allow all origins (configure for production)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Allow all origins. Change to specific domains in production.
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # Include REST API router
